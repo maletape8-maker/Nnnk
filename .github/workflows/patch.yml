@@ -1,4 +1,4 @@
-name: Patch IPA (blitz)
+name: Patch IPA (blitz + clavier)
 on:
   workflow_dispatch:
     inputs:
@@ -8,7 +8,7 @@ on:
         options:
           - disasm
           - patch
-        default: disasm
+        default: patch
       ipa_url:
         description: "Lien direct de l'IPA (laisser vide si tu utilises release_tag)"
         required: false
@@ -154,11 +154,11 @@ jobs:
               print('patched.ipa ecrit :', os.path.getsize('patched.ipa'), 'octets,', n, 'modification(s)')
           PYEOF
           cat > targets.txt <<'EOF'
-          # rva longueur nom   (qui consomme les evenements clavier, d'apres le dump)
-          0x2E6FB8 0x4C Game.InputManager_OnInputEvent
-          0x23234C 0x1AC TimeScaleManager.InputManager_OnInputEvent
-          0x2F11D8 0x78 InputManager.RaiseOnInputEvent
-          0x2F0768 0x94 InputEventArgs.ctor(type,keyCode)
+          # rva longueur nom   (gestion des touches de InputManager, d'apres le dump)
+          0x2F0F24 0xF0 InputManager.Update
+          0x2F1014 0x1C4 InputManager.ProcessKeyCode
+          0x2F0BB4 0x370 InputManager.HandleControls
+          0x2F0B28 0x88 InputManager.Start
           EOF
           cat > patches.txt <<'EOF'
           # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
@@ -167,6 +167,10 @@ jobs:
           0x2E2FA4 0F000014 0E000014
           # 0x2E2FD4..0x2E2FDC : s0 = max - min ; s0 = t*s0 + min ; s0 = s0 + s0  (= 2 x vitesse d'origine)
           0x2E2FD4 4039201E0009201E2029201E 4039291E0025001F0028201E
+          # Clavier : Update saute vers notre routine au lieu de HandleControls
+          0x2F0FFC EEFEFF17 06000014
+          # Clavier : ProcessKeyCode (code mort) remplacee par : fleches/WASD -> SwipeUp/Down/Left/Right puis HandleControls
+          0x2F1014 F657BDA9F44F01A9FD7B02A9FD830091F40301AAF30300AA955201B0A8226F39E8000037081501901F2003D500914EB988105B94E8030032A8222F39751E40F9750000B5000080D298ED5A94A81240B91F1D007100010054751E40F9750000B5000080D291ED5A94A81240B91F21007101040054751E40F9750000B5000080D28AED5A94A81A40B91F01146B21030054885801F01F2003D5008D40F9088844398800003608D440B948000035B3685B94E10314AA000080D2020080D22D33209480010034A85801F01F2003D5 F85FBBA9F65701A9F44F02A9FD7B03A9FDC30091F30300AA74030010950240B975020034960640B994220091000080D2E103152A020080D28033209400FFFF34A85801F000D947F9F1345B94F70300AAE103162AE203152ABFFDFF97E00313AAE10317AA58000094EDFFFF17E00313AAFD7B43A9F44F42A9F65741A9F85FC5A8C8FEFF17110100000100000077000000010000001201000002000000730000000200000014010000030000006100000003000000130100000400000064000000040000000000000000000000
           EOF
 
       - name: Executer
