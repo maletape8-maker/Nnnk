@@ -8,7 +8,7 @@ on:
         options:
           - disasm
           - patch
-        default: patch
+        default: disasm
       ipa_url:
         description: "Lien direct de l'IPA (laisser vide si tu utilises release_tag)"
         required: false
@@ -154,14 +154,11 @@ jobs:
               print('patched.ipa ecrit :', os.path.getsize('patched.ipa'), 'octets,', n, 'modification(s)')
           PYEOF
           cat > targets.txt <<'EOF'
-          # rva longueur nom   (fonctions de vitesse de course de Game, d'apres le dump)
-          0x2E2E5C 0x08 Game.get_CurrentSpeed
-          0x2E2E64 0x08 Game.SetCurrentSpeed
-          0x2E2E6C 0xC0 Game.SetInitialSpeed
-          0x2E2F2C 0xCC Game.Speed
-          0x2E618C 0x80 Game.GetSpeedAtTime
-          0x2E4374 0x200 Game.ChangeCurrentSpeed
-          0x2E4AF4 0x154 Game.ActivateHighSpeed
+          # rva longueur nom   (gestion des touches de InputManager, d'apres le dump)
+          0x2F0F24 0xF0 InputManager.Update
+          0x2F1014 0x1C4 InputManager.ProcessKeyCode
+          0x2F0BB4 0x370 InputManager.HandleControls
+          0x2F0B28 0x88 InputManager.Start
           EOF
           cat > patches.txt <<'EOF'
           # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
