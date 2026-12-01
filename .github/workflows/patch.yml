@@ -1,9 +1,9 @@
-name: Patch IPA (blitz + clavier + WordHunt)
+name: Patch IPA
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dump = toutes fonctions + zones libres ; disasm = cibles ; patch = appliquer"
+        description: "mode"
         type: choice
         options:
           - dump
@@ -11,11 +11,11 @@ on:
           - patch
         default: patch
       ipa_url:
-        description: "Lien direct IPA (vide si release_tag)"
+        description: "Lien direct IPA"
         required: false
         default: ""
       release_tag:
-        description: "Tag Release contenant l'IPA"
+        description: "Tag Release"
         required: false
         default: ""
 permissions:
@@ -214,7 +214,6 @@ jobs:
               print('patched.ipa ecrit :', os.path.getsize('patched.ipa'), 'octets,', n, 'patchs')
           PYEOF
           cat > targets.txt <<'EOF'
-          # rva longueur nom
           0x2F0F90 0x74 Game.Update_fin
           0x2F0BB4 0x120 Game.HandleControls_debut
           0x2F0768 0x80 Clavier.fn_2F0768
@@ -222,19 +221,13 @@ jobs:
           0xAFDE4C 0x40 Clavier.fn_AFDE4C
           EOF
           cat > patches.txt <<'EOF'
-          # Blitz x2
           0x2E2FA4 0F000014 0E000014
           0x2E2FD4 4039201E0009201E2029201E 4039291E0025001F0028201E
-          # Clavier : Update saute vers notre routine
           0x2F0FFC EEFEFF17 06000014
           0x2F1014 F657BDA9F44F01A9FD7B02A9FD830091F40301AAF30300AA955201B0A8226F39E8000037081501901F2003D500914EB988105B94E8030032A8222F39751E40F9750000B5000080D298ED5A94A81240B91F1D007100010054751E40F9750000B5000080D291ED5A94A81240B91F21007101040054751E40F9750000B5000080D28AED5A94A81A40B91F01146B21030054885801F01F2003D5008D40F9088844398800003608D440B948000035B3685B94E10314AA000080D2020080D22D33209480010034A85801F01F2003D5 F85FBBA9F65701A9F44F02A9FD7B03A9FDC30091F30300AA74030010950240B975020034960640B994220091000080D2E103152A020080D28033209400FFFF34A85801F000D947F9F1345B94F70300AAE103162AE203152ABFFDFF97E00313AAE10317AA58000094EDFFFF17E00313AAFD7B43A9F44F42A9F65741A9F85FC5A8C8FEFF17
-          # Mot du jour : pas de telechargement si expire
           0x56736C E00313AA 06000014
-          # InitWordHunt : reset lettres
           0x567750 E0020037 1F2003D5
-          # StartNewGame : appelle notre routine WordHunt
           0x2E4734 2A000094 6B320094
-          # Temps mot : heure locale
           0x567858 5E450094 4BFD0294
           EOF
 
