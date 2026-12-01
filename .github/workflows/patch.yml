@@ -155,11 +155,9 @@ jobs:
           PYEOF
           cat > targets.txt <<'EOF'
           # rva longueur nom
-          0x2F0F90 0x74 Game.Update_fin
-          0x2F0BB4 0x120 Game.HandleControls_debut
-          0x2F0768 0x80 Clavier.fn_2F0768
-          0x2F11D8 0x100 Clavier.fn_2F11D8
-          0xAFDE4C 0x40 Clavier.fn_AFDE4C
+          0x2F0CD0 0x330 Game.HandleControls_suite
+          0xAFDE88 0x30 Input.GetKeyDown_fin
+          0x2F07E4 0x40 Clavier.ctor_fin
           EOF
           cat > patches.txt <<'EOF'
           # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
