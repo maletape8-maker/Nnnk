@@ -155,7 +155,8 @@ jobs:
           PYEOF
           cat > targets.txt <<'EOF'
           # rva longueur nom
-          0x2E4384 0x3FC Game.StartNewGame
+          0x567674 0x300 WordHuntManager.InitWordHunt
+          0x567320 0x80 WordHuntManager.zone_appel_SGBA
           EOF
           cat > patches.txt <<'EOF'
           # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
