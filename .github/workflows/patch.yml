@@ -1,9 +1,9 @@
-name: Patch IPA (blitz + clavier + WordHunt 16 mots)
+name: Patch IPA (blitz + clavier + WordHunt)
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "dump = toutes les fonctions + zones libres ; disasm = cibles ; patch = appliquer"
+        description: "dump = toutes fonctions + zones libres ; disasm = cibles ; patch = appliquer"
         type: choice
         options:
           - dump
@@ -99,7 +99,6 @@ jobs:
                   if cryptid:
                       sys.exit('IPA chiffre (FairPlay)')
               if cmd == 0x26:
-                  # LC_FUNCTION_STARTS
                   doff, dsize = struct.unpack('<II', data[p + 8:p + 16])
                   func_starts = (doff, dsize)
               p += size
@@ -116,7 +115,6 @@ jobs:
           if mode == 'dump':
               from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
               md = Cs(CS_ARCH_ARM64, CS_MODE_ARM)
-              # Recuperer les starts de fonctions
               starts = []
               if func_starts:
                   doff, dsize = func_starts
@@ -127,13 +125,8 @@ jobs:
                           break
                       cur += b
                       starts.append(cur)
-              print('fonctions trouvees via LC_FUNCTION_STARTS :', len(starts))
+              print('fonctions trouvees :', len(starts))
               out = []
-              if not starts:
-                  out.append('# Pas de LC_FUNCTION_STARTS : fallback = tout le segment __TEXT')
-                  tseg = next(s for s in segs if s[0] == '__TEXT')
-                  starts = [tseg[1], tseg[1] + tseg[2] // 2]
-              # Desassembler tout __TEXT entre chaque start
               tseg = next(s for s in segs if s[0] == '__TEXT')
               text_end = tseg[1] + tseg[4]
               starts_sorted = sorted(set(starts + [text_end]))
@@ -149,14 +142,11 @@ jobs:
                       out.append('0x%X: %s  %s %s' % (ins.address, ins.bytes.hex().upper(), ins.mnemonic, ins.op_str))
               open('functions.txt', 'w').write('\n'.join(out) + '\n')
               print('functions.txt ecrit :', len(out), 'lignes')
-              # Trouver des zones libres (blocs de >= 0x200 octets a zero) dans __TEXT apres la derniere fonction
               last = starts_sorted[-1] if starts_sorted else tseg[1]
-              # Chercher padding apres la derniere fonction connue
-              search_start = last
               free_zones = []
               run_start = None
               run_len = 0
-              for rva in range(search_start, text_end):
+              for rva in range(last, text_end):
                   try:
                       b = data[foff(rva)]
                   except SystemExit:
@@ -176,10 +166,9 @@ jobs:
               with open('free_zones.txt', 'w') as f:
                   for s, l in free_zones:
                       f.write('0x%X len 0x%X\n' % (s, l))
-              print('zones libres (>=0x100 octets zero) apres la derniere fonction :')
+              print('zones libres :')
               for s, l in free_zones[:20]:
                   print('  0x%X (%d octets)' % (s, l))
-              print('=> voir free_zones.txt')
 
           elif mode == 'disasm':
               from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
@@ -199,7 +188,7 @@ jobs:
               open('disasm.txt', 'w').write('\n'.join(out) + '\n')
               print('\n'.join(out[:60]))
 
-          else:  # patch
+          else:
               n = 0
               for line in open('patches.txt'):
                   line = line.split('#')[0].strip()
@@ -208,7 +197,7 @@ jobs:
                   rva_s, old_s, new_s = line.split()
                   old, new = bytes.fromhex(old_s), bytes.fromhex(new_s)
                   if len(old) != len(new) or len(old) % 4:
-                      sys.exit('longueurs differentes/pas multiple de 4 : ' + line)
+                      sys.exit('longueurs differentes : ' + line)
                   o = foff(int(rva_s, 16))
                   cur = bytes(data[o:o + len(old)])
                   if cur != old:
@@ -216,21 +205,6 @@ jobs:
                   data[o:o + len(new)] = new
                   n += 1
                   print('patch OK', rva_s, old_s, '->', new_s)
-
-              # Ecrire la routine WordHunt 16 mots dans la zone libre (choisie apres dump)
-              # ATTENTION : remplace FREE_ZONE_RVA par la valeur trouvee dans free_zones.txt
-              free_zone_rva = 0x0  # <-- A REMPLIR apres le run dump
-              wordhunt_rva = 0x0   # <-- A REMPLIR : adresse de notre routine
-              if free_zone_rva != 0x0:
-                  wh_code = bytes.fromhex(open('wordhunt.bin').read().strip())
-                  o = foff(free_zone_rva)
-                  if any(b != 0 for b in data[o:o + len(wh_code)]):
-                      sys.exit('zone libre 0x%X pas vide' % free_zone_rva)
-                  data[o:o + len(wh_code)] = wh_code
-                  print('WordHunt ecrit a 0x%X (%d octets)' % (free_zone_rva, len(wh_code)))
-              else:
-                  print('ATTENTION : free_zone_rva non rempli, WordHunt NON ecrit. Fais un run dump d abord.')
-
               if n == 0:
                   sys.exit('aucune modification')
               with zipfile.ZipFile('patched.ipa', 'w') as zo:
@@ -268,7 +242,7 @@ jobs:
         run: |
           python3 tool.py "${{ inputs.mode }}"
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v4
         if: ${{ inputs.mode == 'dump' }}
         with:
           name: dump
@@ -276,13 +250,13 @@ jobs:
             functions.txt
             free_zones.txt
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v4
         if: ${{ inputs.mode == 'disasm' }}
         with:
           name: disasm
           path: disasm.txt
 
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v4
         if: ${{ inputs.mode == 'patch' }}
         with:
           name: patched-ipa
