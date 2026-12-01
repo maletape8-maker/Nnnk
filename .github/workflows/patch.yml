@@ -58,7 +58,8 @@ jobs:
       - name: Outils
         run: |
           pip install capstone
-          cat > tool.py <<'PYEOF'
+          # On écrit le script Python sans indentation superflue pour éviter les erreurs YAML
+          cat << 'PYEOF' > tool.py
           import sys, struct, zipfile, plistlib, re, os
 
           mode = sys.argv[1]
@@ -213,14 +214,16 @@ jobs:
                       zo.writestr(item, content, compress_type=zipfile.ZIP_DEFLATED)
               print('patched.ipa ecrit :', os.path.getsize('patched.ipa'), 'octets,', n, 'patchs')
           PYEOF
-          cat > targets.txt <<'EOF'
+          
+          cat << 'EOF' > targets.txt
           0x2F0F90 0x74 Game.Update_fin
           0x2F0BB4 0x120 Game.HandleControls_debut
           0x2F0768 0x80 Clavier.fn_2F0768
           0x2F11D8 0x100 Clavier.fn_2F11D8
           0xAFDE4C 0x40 Clavier.fn_AFDE4C
           EOF
-          cat > patches.txt <<'EOF'
+          
+          cat << 'EOF' > patches.txt
           0x2E2FA4 0F000014 0E000014
           0x2E2FD4 4039201E0009201E2029201E 4039291E0025001F0028201E
           0x2F0FFC EEFEFF17 06000014
