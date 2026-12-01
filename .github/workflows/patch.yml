@@ -8,7 +8,7 @@ on:
         options:
           - disasm
           - patch
-        default: patch
+        default: disasm
       ipa_url:
         description: "Lien direct de l'IPA (laisser vide si tu utilises release_tag)"
         required: false
