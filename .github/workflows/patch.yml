@@ -154,12 +154,8 @@ jobs:
               print('patched.ipa ecrit :', os.path.getsize('patched.ipa'), 'octets,', n, 'modification(s)')
           PYEOF
           cat > targets.txt <<'EOF'
-          # rva longueur nom   (calcul du temps restant du mot du jour)
-          0x4201E8 0xBC EventsSave.get_wordHuntTimeLeft
-          0x4200C8 0x60 EventsSave.get_wordHuntExpireTime
-          0x578DD0 0x80 UserSave.get_lastKnownServerTime
-          0x626D84 0x64 CDateTime.get_UtcNow
-          0x567404 0x270 WordHuntManager.CalculateAndSaveLastKnownServerTime
+          # rva longueur nom
+          0x2E4384 0x3FC Game.StartNewGame
           EOF
           cat > patches.txt <<'EOF'
           # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
