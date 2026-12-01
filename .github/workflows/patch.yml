@@ -8,7 +8,7 @@ on:
         options:
           - disasm
           - patch
-        default: patch
+        default: disasm
       ipa_url:
         description: "Lien direct de l'IPA (laisser vide si tu utilises release_tag)"
         required: false
@@ -154,12 +154,12 @@ jobs:
               print('patched.ipa ecrit :', os.path.getsize('patched.ipa'), 'octets,', n, 'modification(s)')
           PYEOF
           cat > targets.txt <<'EOF'
-          # rva longueur nom   (chargement du mot du jour : WordHunt)
-          0x567674 0x2CC WordHuntManager.InitWordHunt
-          0x56701C 0x1D8 WordHuntManager.LoadFromRawData
-          0x5672EC 0xA8 WordHuntManager.DownloadDailyIfExpired
-          0x5681C8 0x104 WordHuntManager.GetWordHuntPayload
-          0x568E54 0x668 WordHuntManager.PickedupLetter
+          # rva longueur nom   (calcul du temps restant du mot du jour)
+          0x4201E8 0xBC EventsSave.get_wordHuntTimeLeft
+          0x4200C8 0x60 EventsSave.get_wordHuntExpireTime
+          0x578DD0 0x80 UserSave.get_lastKnownServerTime
+          0x626D84 0x64 CDateTime.get_UtcNow
+          0x567404 0x270 WordHuntManager.CalculateAndSaveLastKnownServerTime
           EOF
           cat > patches.txt <<'EOF'
           # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
