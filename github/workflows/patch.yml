@@ -1,0 +1,185 @@
+name: Patch IPA (blitz)
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "disasm = lire les fonctions du jeu ; patch = appliquer les modifications et fabriquer l'IPA"
+        type: choice
+        options:
+          - disasm
+          - patch
+        default: disasm
+      ipa_url:
+        description: "Lien direct de l'IPA (laisser vide si tu utilises release_tag)"
+        required: false
+        default: ""
+      release_tag:
+        description: "Tag d'une Release de ce depot qui contient l'IPA (marche meme en prive)"
+        required: false
+        default: ""
+permissions:
+  contents: read
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Recuperer l'IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IPA_URL: ${{ inputs.ipa_url }}
+          REL_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [ -n "$REL_TAG" ]; then
+            gh release download "$REL_TAG" --repo "${{ github.repository }}" --pattern '*.ipa' --output game.ipa
+          elif [ -n "$IPA_URL" ]; then
+            URL="$IPA_URL"
+            case "$URL" in
+              *dropbox.com*) URL=$(echo "$URL" | sed -E 's/[?&]dl=0//; s/[?&]raw=1//'); case "$URL" in *\?*) URL="$URL&dl=1";; *) URL="$URL?dl=1";; esac ;;
+              *mediafire.com/file*|*mediafire.com/view*)
+                curl -sL -A "Mozilla/5.0" "$URL" -o page.html
+                D=$(grep -oE 'https://download[0-9]*\.mediafire\.com/[^"]+' page.html | head -1)
+                [ -z "$D" ] && D=$(grep -oE 'aria-label="Download file"[^>]*href="[^"]+"|href="[^"]+"[^>]*aria-label="Download file"' page.html | grep -oE 'https://[^"]+' | head -1)
+                if [ -z "$D" ]; then echo "Lien MediaFire non resolu : utilise un lien direct (Release GitHub ou Dropbox)"; exit 1; fi
+                URL="$D" ;;
+            esac
+            echo "Telechargement depuis : ${URL%%\?*}"
+            curl -L --fail -A "Mozilla/5.0" -o game.ipa "$URL"
+          elif [ -f game.ipa ]; then
+            echo "game.ipa trouve dans le depot"
+          else
+            echo "Aucun IPA : renseigne ipa_url ou release_tag"; exit 1
+          fi
+          ls -la game.ipa
+          if [ "$(head -c 2 game.ipa)" != "PK" ]; then
+            echo "ERREUR : le fichier telecharge n'est pas un IPA (ce n'est pas un zip). Debut du fichier :"
+            head -c 300 game.ipa; echo
+            echo "=> Ton lien n'est pas un lien direct. Utilise une Release GitHub ou un lien Dropbox."
+            exit 1
+          fi
+
+      - name: Outils
+        run: |
+          pip install capstone
+          cat > tool.py <<'PYEOF'
+          import sys, struct, zipfile, plistlib, re, os, hashlib
+
+          mode = sys.argv[1]
+          z = zipfile.ZipFile('game.ipa')
+          plist = [n for n in z.namelist() if re.match(r'Payload/[^/]+\.app/Info\.plist$', n)][0]
+          base = plist[:-len('Info.plist')]
+          exe = plistlib.loads(z.read(plist))['CFBundleExecutable']
+          exe_path = base + exe
+          data = bytearray(z.read(exe_path))
+          print('executable :', exe_path, len(data), 'octets')
+
+          off0 = 0
+          magic = struct.unpack('>I', data[:4])[0]
+          if magic in (0xCAFEBABE, 0xCAFEBABF):
+              n = struct.unpack('>I', data[4:8])[0]
+              for i in range(n):
+                  cpu, sub, off, size, al = struct.unpack('>IIIII', data[8 + 20 * i:28 + 20 * i])
+                  if cpu == 0x0100000C:
+                      off0 = off
+                      break
+              else:
+                  sys.exit('ERREUR : pas de tranche arm64 dans ce binaire')
+          if struct.unpack('<I', data[off0:off0 + 4])[0] != 0xFEEDFACF:
+              sys.exit('ERREUR : ce n\'est pas un binaire arm64 (Mach-O 64 bits)')
+
+          ncmds = struct.unpack('<I', data[off0 + 16:off0 + 20])[0]
+          p = off0 + 32
+          segs = []
+          for _ in range(ncmds):
+              cmd, size = struct.unpack('<II', data[p:p + 8])
+              if cmd == 0x19:
+                  name = bytes(data[p + 8:p + 24]).split(b'\0')[0].decode()
+                  vmaddr, vmsize, fileoff, filesize = struct.unpack('<QQQQ', data[p + 24:p + 56])
+                  segs.append((name, vmaddr, vmsize, fileoff, filesize))
+              if cmd == 0x2C:
+                  cryptid = struct.unpack('<I', data[p + 16:p + 20])[0]
+                  if cryptid:
+                      sys.exit('ERREUR : l\'IPA est chiffre (FairPlay). Il faut un IPA dechiffre.')
+              p += size
+          tb = next(s[1] for s in segs if s[0] == '__TEXT')
+          print('base __TEXT : 0x%X' % tb)
+
+          def foff(rva):
+              a = tb + rva
+              for name, vmaddr, vmsize, fileoff, filesize in segs:
+                  if vmaddr <= a < vmaddr + filesize:
+                      return off0 + fileoff + (a - vmaddr)
+              sys.exit('ERREUR : RVA 0x%X hors du fichier' % rva)
+
+          if mode == 'disasm':
+              from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
+              md = Cs(CS_ARCH_ARM64, CS_MODE_ARM)
+              out = []
+              for line in open('targets.txt'):
+                  line = line.strip()
+                  if not line or line.startswith('#'):
+                      continue
+                  parts = line.split(None, 2)
+                  rva, ln = int(parts[0], 16), int(parts[1], 16)
+                  name = parts[2] if len(parts) > 2 else ''
+                  out.append('\n===== %s @ 0x%X (%d octets)' % (name, rva, ln))
+                  o = foff(rva)
+                  for ins in md.disasm(bytes(data[o:o + ln]), rva):
+                      out.append('0x%X: %s  %s %s' % (ins.address, ins.bytes.hex().upper(), ins.mnemonic, ins.op_str))
+              open('disasm.txt', 'w').write('\n'.join(out) + '\n')
+              print('\n'.join(out[:60]))
+          else:
+              n = 0
+              for line in open('patches.txt'):
+                  line = line.split('#')[0].strip()
+                  if not line:
+                      continue
+                  rva_s, old_s, new_s = line.split()
+                  old, new = bytes.fromhex(old_s), bytes.fromhex(new_s)
+                  if len(old) != len(new) or len(old) % 4:
+                      sys.exit('ERREUR : ancien/nouveau de longueurs differentes ou pas multiple de 4 : ' + line)
+                  o = foff(int(rva_s, 16))
+                  cur = bytes(data[o:o + len(old)])
+                  if cur != old:
+                      sys.exit('ERREUR : octets differents a %s (trouve %s, attendu %s). Mauvaise version du jeu : rien n\'est modifie.' % (rva_s, cur.hex().upper(), old.hex().upper()))
+                  data[o:o + len(new)] = new
+                  n += 1
+                  print('patch OK', rva_s, old_s, '->', new_s)
+              if n == 0:
+                  sys.exit('ERREUR : aucune modification dans patches.txt')
+              with zipfile.ZipFile('patched.ipa', 'w') as zo:
+                  for item in z.infolist():
+                      content = bytes(data) if item.filename == exe_path else z.read(item)
+                      zo.writestr(item, content, compress_type=zipfile.ZIP_DEFLATED)
+              print('patched.ipa ecrit :', os.path.getsize('patched.ipa'), 'octets,', n, 'modification(s)')
+          PYEOF
+          cat > targets.txt <<'EOF'
+          # rva longueur nom   (fonctions de vitesse de course de Game, d'apres le dump)
+          0x2E2E5C 0x08 Game.get_CurrentSpeed
+          0x2E2E64 0x08 Game.SetCurrentSpeed
+          0x2E2E6C 0xC0 Game.SetInitialSpeed
+          0x2E2F2C 0xCC Game.Speed
+          0x2E618C 0x80 Game.GetSpeedAtTime
+          0x2E4374 0x200 Game.ChangeCurrentSpeed
+          0x2E4AF4 0x154 Game.ActivateHighSpeed
+          EOF
+          cat > patches.txt <<'EOF'
+          # une modification par ligne :  RVA  octets_actuels  octets_nouveaux   (hexa, multiple de 4 octets)
+          # vide pour l'instant : on d'abord lit le code (mode disasm)
+          EOF
+
+      - name: Executer
+        run: |
+          python3 tool.py "${{ inputs.mode }}"
+
+      - uses: actions/upload-artifact@v5
+        if: ${{ inputs.mode == 'disasm' }}
+        with:
+          name: disasm
+          path: disasm.txt
+
+      - uses: actions/upload-artifact@v5
+        if: ${{ inputs.mode == 'patch' }}
+        with:
+          name: patched-ipa
+          path: patched.ipa
