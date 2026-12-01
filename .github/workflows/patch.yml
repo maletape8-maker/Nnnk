@@ -154,18 +154,12 @@ jobs:
               print('patched.ipa ecrit :', os.path.getsize('patched.ipa'), 'octets,', n, 'modification(s)')
           PYEOF
           cat > targets.txt <<'EOF'
-          # rva longueur nom   (lettres : WordHunt + evenement nom de personnage)
-          0x5697A8 0x68 WordHuntManager.IsActiveDailyLetterEvent
-          0x569810 0xB4 WordHuntManager.HasTimeLeft
-          0x5694BC 0x11C WordHuntManager.IsDailyWordComplete
-          0x5695D8 0x12C WordHuntManager.GetNewDailyLetter
-          0x25B768 0x8C CharacterLetterPickup.IsCharacterNameEventActive
-          0x25B7F4 0xA4 CharacterLetterPickup.IsCharacterLetterPickupSpawnable
-          0x25B898 0x50 CharacterNameEventManager.ShouldSpawnLetters
-          0x26AF2C 0xA8 CharacterNameEventManager.IsEventActive
-          0x25BE88 0x164 CharacterNameEventManager.NextLetterToSpawn
-          0x308CF0 0x5C LetterHuntCharacterPicker.UpdatePicker
-          0x308D58 0x64 LetterHuntDailyPicker.UpdatePicker
+          # rva longueur nom   (chargement du mot du jour : WordHunt)
+          0x567674 0x2CC WordHuntManager.InitWordHunt
+          0x56701C 0x1D8 WordHuntManager.LoadFromRawData
+          0x5672EC 0xA8 WordHuntManager.DownloadDailyIfExpired
+          0x5681C8 0x104 WordHuntManager.GetWordHuntPayload
+          0x568E54 0x668 WordHuntManager.PickedupLetter
           EOF
           cat > patches.txt <<'EOF'
           # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
