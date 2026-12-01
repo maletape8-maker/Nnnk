@@ -8,7 +8,7 @@ on:
         options:
           - disasm
           - patch
-        default: disasm
+        default: patch
       ipa_url:
         description: "Lien direct de l'IPA (laisser vide si tu utilises release_tag)"
         required: false
@@ -176,6 +176,8 @@ jobs:
           0x56736C E00313AA 5D27F617
           # routine (dans la place libre de l'ancienne ProcessKeyCode) : cree la chaine SGBA puis appelle InitWordHunt
           0x2F10E0 00D947F9CF345B94F50300AAE1031D32E20314AA9DFDFF97E00313AAE10315AA36000094965801F0D6620491C00240F9088844398800003608D440B9480000359B685B94 000080D281008052020080D23E782894680A8052E808A072081400B9480880522808A072081800B9E10300AA000080D202308A522200A072030080D256D9099499D80914
+          # Temps du mot : InitWordHunt utilisait l'heure du serveur (jamais connue ici => temps restant = 0s). On utilise l'heure de l'appareil (CDateTime.UtcNow)
+          0x567858 5E450094 4BFD0294
           EOF
 
       - name: Executer
