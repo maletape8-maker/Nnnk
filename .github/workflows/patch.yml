@@ -8,7 +8,7 @@ on:
         options:
           - disasm
           - patch
-        default: disasm
+        default: patch
       ipa_url:
         description: "Lien direct de l'IPA (laisser vide si tu utilises release_tag)"
         required: false
@@ -164,8 +164,12 @@ jobs:
           0x2E4AF4 0x154 Game.ActivateHighSpeed
           EOF
           cat > patches.txt <<'EOF'
-          # une modification par ligne :  RVA  octets_actuels  octets_nouveaux   (hexa, multiple de 4 octets)
-          # vide pour l'instant : on d'abord lit le code (mode disasm)
+          # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
+          # On refait ce calcul dans les memes emplacements puis on double le resultat (un seul point de sortie commun).
+          # 0x2E2FA4 : apres la montee en vitesse (max), on saute sur le doublement au lieu de sortir directement
+          0x2E2FA4 0F000014 0E000014
+          # 0x2E2FD4..0x2E2FDC : s0 = max - min ; s0 = t*s0 + min ; s0 = s0 + s0  (= 2 x vitesse d'origine)
+          0x2E2FD4 4039201E0009201E2029201E 4039291E0025001F0028201E
           EOF
 
       - name: Executer
