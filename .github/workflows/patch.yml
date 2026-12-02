@@ -159,6 +159,12 @@ jobs:
           0x440B94 0x78 GetAmountOfButtons
           0x440420 0x204 UpdatePopupDimension
           0x25964 0x520 cave_Adverty_CreateScrollBar
+          0x441C10 0x330 SettingsPopup.lambdas_m17_a_m25
+          0x5FF678 0xC Settings.get_optionTopRunChallengers
+          0x5FF684 0x90 Settings.set_optionTopRunChallengers
+          0x1F63E4 0x80 Strings.Get
+          0xD15DC0 0xAC String.CreateString
+          0xC7CC24 0x8 Marshal.PtrToStringAnsi
           EOF
           cat > patches.txt <<'EOF'
           # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
