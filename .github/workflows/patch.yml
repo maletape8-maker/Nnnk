@@ -192,6 +192,13 @@ jobs:
           0x43D7A8 49010034 17000014
           # Debug : DebugSettings.get_IsAllowed renvoie toujours vrai (mov w0,#1 ; ret)
           0x341068 F44FBEA9FD7B01A9 20008052C0035FD6
+          # Bouton Blitz : titre "Blitz" au lieu du texte d'origine (chaine creee par CreateString depuis le texte place a 0x25990)
+          0x441D60 A84F01F01F2003D5016146F9000080D2020080D29CD1F697 21DFFF9021402691000080D2020080D2145023941F2003D5
+          0x25990 A8CE4839E8000037 426C69747A000000
+          # Description On/Off : inversee, car Blitz est actif quand le reglage est desactive
+          0x441E14 0811899A 0801899A
+          # Indicateur : inverse pour la meme raison
+          0x441CF4 81020052 E103142A
           EOF
       - name: Executer
         run: |
