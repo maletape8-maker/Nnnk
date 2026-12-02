@@ -166,7 +166,8 @@ jobs:
           # 0x2E2FA4 : apres la montee en vitesse (max), on saute sur le doublement au lieu de sortir directement
           0x2E2FA4 0F000014 0E000014
           # 0x2E2FD4..0x2E2FDC : s0 = max - min ; s0 = t*s0 + min ; s0 = s0 + s0  (= 2 x vitesse d'origine)
-          0x2E2FD4 4039201E0009201E2029201E 4039291E0025001F0028201E
+          0x2E2FD4 4039201E0009201E2029201E 4039291E0025001F620AF517
+          0x25964 FF0302D1EB2B026DE923036DF85F04A9F65705A9F44F06A9FD7B07A9FDC30191F40301AAF30300AA FF8300D1FD7B01A9E00B00BD42671794E00B40BD400000370028201EFD7B41A9FF83009196F50A14
           # Clavier : Update saute vers notre routine au lieu de HandleControls
           0x2F0FFC EEFEFF17 06000014
           # Clavier : ProcessKeyCode (code mort) remplacee par : fleches/WASD -> SwipeUp/Down/Left/Right puis HandleControls
