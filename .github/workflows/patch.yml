@@ -155,8 +155,9 @@ jobs:
           PYEOF
           cat > targets.txt <<'EOF'
           # rva longueur nom
-          0x2F15F8 0xF4 Game.OnSwipe
-          0x2F1250 0x3A8 Game.GetSwipeDirection
+          0x385430 0x164 DebugIgnoreObstacles_OnEnable_Click_Setup
+          0x337BD8 0x61C HeadstartState.Enter
+          0x3386A8 0x31C HeadstartState.ExtraHeadstart_UpdateHeadstart
           EOF
           cat > patches.txt <<'EOF'
           # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
