@@ -8,7 +8,7 @@ on:
         options:
           - disasm
           - patch
-        default: patch
+        default: disasm
       ipa_url:
         description: "Lien direct de l'IPA (laisser vide si tu utilises release_tag)"
         required: false
@@ -152,6 +152,9 @@ jobs:
           0x2E4EB0 0x180 Game.PickupJetpack_StartJetpack_etc
           0x2E50B0 0x80 Game.Megaheadstart
           0x2E4830 0x680 Game.Update
+          0x43D67C 0x4A0 SettingsPopup.Init
+          0x43D818 0x600 SettingsPopup.SetupBasic
+          0x43F728 0x80 SettingsPopup.GainFocus
           EOF
           cat > patches.txt <<'EOF'
           # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
