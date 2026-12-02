@@ -155,9 +155,9 @@ jobs:
           PYEOF
           cat > targets.txt <<'EOF'
           # rva longueur nom
-          0x2E4EB0 0x180 Game.PickupJetpack_StartJetpack_etc
-          0x2E50B0 0x80 Game.Megaheadstart
-          0x2E4830 0x680 Game.Update
+          0x2E50B0 0x100 Game.Megaheadstart
+          0x335AA8 0x1D0 EnterPlayState.OnUpdate
+          0x335C78 0x100 EnterPlayState.Leave
           EOF
           cat > patches.txt <<'EOF'
           # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
