@@ -155,9 +155,9 @@ jobs:
           PYEOF
           cat > targets.txt <<'EOF'
           # rva longueur nom
-          0x2E50B0 0x100 Game.Megaheadstart
-          0x335AA8 0x1D0 EnterPlayState.OnUpdate
-          0x335C78 0x100 EnterPlayState.Leave
+          0x5B1874 0x10 Hoverboard.get_IsAllowed
+          0x33B230 0x650 PogostickState.OnUpdate
+          0x33B880 0x1A0 PogostickState.EndPogo
           EOF
           cat > patches.txt <<'EOF'
           # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
