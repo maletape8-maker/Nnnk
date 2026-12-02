@@ -149,10 +149,16 @@ jobs:
           PYEOF
           cat > targets.txt <<'EOF'
           # rva longueur nom
-          0x43DE14 0xC00 SettingsPopup.suite_des_toggles
-          0x43F90C 0x100 helper_43F90C
-          0x43FA40 0x400 helper_43FA40
-          0x43F728 0x300 SettingsPopup.GainFocus_et_suite
+          0x43EA14 0xD14 LoadAllButtons_fin
+          0x43F7B0 0x15C AddDivider
+          0x4429A8 0x54 SettingsButton.OnClick
+          0x442AC0 0xB0 SettingsButton.Refresh
+          0x5FF9B8 0x6C Settings.ToggleCurrentMusicOption
+          0x573D3C 0x60 PreferencesSave.get_musicEnabled
+          0x573D9C 0x64 PreferencesSave.set_musicEnabled
+          0x440B94 0x78 GetAmountOfButtons
+          0x440420 0x204 UpdatePopupDimension
+          0x25964 0x520 cave_Adverty_CreateScrollBar
           EOF
           cat > patches.txt <<'EOF'
           # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
