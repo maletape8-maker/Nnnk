@@ -1,58 +1,195 @@
-# Debloque le menu Debug de Subway Surfers (DebugSettings.get_IsAllowed -> true)
-# Fonctionne avec Ghidra (Jython) et PyGhidra. A lancer sur UnityFramework (ou l'executable IL2CPP).
-#@category SubwayMods
+name: Patch IPA (blitz + clavier fleches/ZQSD + 12 mots + bouton Debug)
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "disasm = lire les fonctions du jeu ; patch = appliquer les modifications et fabriquer l'IPA"
+        type: choice
+        options:
+          - disasm
+          - patch
+        default: patch
+      ipa_url:
+        description: "Lien direct de l'IPA (laisser vide si tu utilises release_tag)"
+        required: false
+        default: ""
+      release_tag:
+        description: "Tag d'une Release de ce depot qui contient l'IPA (marche meme en prive)"
+        required: false
+        default: ""
+permissions:
+  contents: read
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Recuperer l'IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IPA_URL: ${{ inputs.ipa_url }}
+          REL_TAG: ${{ inputs.release_tag }}
+        run: |
+          if [ -n "$REL_TAG" ]; then
+            gh release download "$REL_TAG" --repo "${{ github.repository }}" --pattern '*.ipa' --output game.ipa
+          elif [ -n "$IPA_URL" ]; then
+            URL="$IPA_URL"
+            case "$URL" in
+              *dropbox.com*) URL=$(echo "$URL" | sed -E 's/[?&]dl=0//; s/[?&]raw=1//'); case "$URL" in *\?*) URL="$URL&dl=1";; *) URL="$URL?dl=1";; esac ;;
+              *mediafire.com/file*|*mediafire.com/view*)
+                curl -sL -A "Mozilla/5.0" "$URL" -o page.html
+                D=$(grep -oE 'https://download[0-9]*\.mediafire\.com/[^"]+' page.html | head -1)
+                [ -z "$D" ] && D=$(grep -oE 'aria-label="Download file"[^>]*href="[^"]+"|href="[^"]+"[^>]*aria-label="Download file"' page.html | grep -oE 'https://[^"]+' | head -1)
+                if [ -z "$D" ]; then echo "Lien MediaFire non resolu : utilise un lien direct (Release GitHub ou Dropbox)"; exit 1; fi
+                URL="$D" ;;
+            esac
+            echo "Telechargement depuis : ${URL%%\?*}"
+            curl -L --fail -A "Mozilla/5.0" -o game.ipa "$URL"
+          elif [ -f game.ipa ]; then
+            echo "game.ipa trouve dans le depot"
+          else
+            echo "Aucun IPA : renseigne ipa_url ou release_tag"; exit 1
+          fi
+          ls -la game.ipa
+          if [ "$(head -c 2 game.ipa)" != "PK" ]; then
+            echo "ERREUR : le fichier telecharge n'est pas un IPA (ce n'est pas un zip). Debut du fichier :"
+            head -c 300 game.ipa; echo
+            echo "=> Ton lien n'est pas un lien direct. Utilise une Release GitHub ou un lien Dropbox."
+            exit 1
+          fi
+      - name: Outils
+        run: |
+          pip install capstone
+          cat > tool.py <<'PYEOF'
+          import sys, struct, zipfile, plistlib, re, os, hashlib
+          mode = sys.argv[1]
+          z = zipfile.ZipFile('game.ipa')
+          plist = [n for n in z.namelist() if re.match(r'Payload/[^/]+\.app/Info\.plist$', n)][0]
+          base = plist[:-len('Info.plist')]
+          exe = plistlib.loads(z.read(plist))['CFBundleExecutable']
+          exe_path = base + exe
+          data = bytearray(z.read(exe_path))
+          print('executable :', exe_path, len(data), 'octets')
+          off0 = 0
+          magic = struct.unpack('>I', data[:4])[0]
+          if magic in (0xCAFEBABE, 0xCAFEBABF):
+              n = struct.unpack('>I', data[4:8])[0]
+              for i in range(n):
+                  cpu, sub, off, size, al = struct.unpack('>IIIII', data[8 + 20 * i:28 + 20 * i])
+                  if cpu == 0x0100000C:
+                      off0 = off
+                      break
+              else:
+                  sys.exit('ERREUR : pas de tranche arm64 dans ce binaire')
+          if struct.unpack('<I', data[off0:off0 + 4])[0] != 0xFEEDFACF:
+              sys.exit('ERREUR : ce n\'est pas un binaire arm64 (Mach-O 64 bits)')
+          ncmds = struct.unpack('<I', data[off0 + 16:off0 + 20])[0]
+          p = off0 + 32
+          segs = []
+          for _ in range(ncmds):
+              cmd, size = struct.unpack('<II', data[p:p + 8])
+              if cmd == 0x19:
+                  name = bytes(data[p + 8:p + 24]).split(b'\0')[0].decode()
+                  vmaddr, vmsize, fileoff, filesize = struct.unpack('<QQQQ', data[p + 24:p + 56])
+                  segs.append((name, vmaddr, vmsize, fileoff, filesize))
+              if cmd == 0x2C:
+                  cryptid = struct.unpack('<I', data[p + 16:p + 20])[0]
+                  if cryptid:
+                      sys.exit('ERREUR : l\'IPA est chiffre (FairPlay). Il faut un IPA dechiffre.')
+              p += size
+          tb = next(s[1] for s in segs if s[0] == '__TEXT')
+          print('base __TEXT : 0x%X' % tb)
+          def foff(rva):
+              a = tb + rva
+              for name, vmaddr, vmsize, fileoff, filesize in segs:
+                  if vmaddr <= a < vmaddr + filesize:
+                      return off0 + fileoff + (a - vmaddr)
+              sys.exit('ERREUR : RVA 0x%X hors du fichier' % rva)
+          if mode == 'disasm':
+              from capstone import Cs, CS_ARCH_ARM64, CS_MODE_ARM
+              md = Cs(CS_ARCH_ARM64, CS_MODE_ARM)
+              out = []
+              for line in open('targets.txt'):
+                  line = line.strip()
+                  if not line or line.startswith('#'):
+                      continue
+                  parts = line.split(None, 2)
+                  rva, ln = int(parts[0], 16), int(parts[1], 16)
+                  name = parts[2] if len(parts) > 2 else ''
+                  out.append('\n===== %s @ 0x%X (%d octets)' % (name, rva, ln))
+                  o = foff(rva)
+                  for ins in md.disasm(bytes(data[o:o + ln]), rva):
+                      out.append('0x%X: %s  %s %s' % (ins.address, ins.bytes.hex().upper(), ins.mnemonic, ins.op_str))
+              open('disasm.txt', 'w').write('\n'.join(out) + '\n')
+              print('\n'.join(out[:60]))
+          else:
+              n = 0
+              for line in open('patches.txt'):
+                  line = line.split('#')[0].strip()
+                  if not line:
+                      continue
+                  rva_s, old_s, new_s = line.split()
+                  old, new = bytes.fromhex(old_s), bytes.fromhex(new_s)
+                  if len(old) != len(new) or len(old) % 4:
+                      sys.exit('ERREUR : ancien/nouveau de longueurs differentes ou pas multiple de 4 : ' + line)
+                  o = foff(int(rva_s, 16))
+                  cur = bytes(data[o:o + len(old)])
+                  if cur != old:
+                      sys.exit('ERREUR : octets differents a %s (trouve %s, attendu %s). Mauvaise version du jeu : rien n\'est modifie.' % (rva_s, cur.hex().upper(), old.hex().upper()))
+                  data[o:o + len(new)] = new
+                  n += 1
+                  print('patch OK', rva_s, old_s, '->', new_s)
+              if n == 0:
+                  sys.exit('ERREUR : aucune modification dans patches.txt')
+              with zipfile.ZipFile('patched.ipa', 'w') as zo:
+                  for item in z.infolist():
+                      content = bytes(data) if item.filename == exe_path else z.read(item)
+                      zo.writestr(item, content, compress_type=zipfile.ZIP_DEFLATED)
+              print('patched.ipa ecrit :', os.path.getsize('patched.ipa'), 'octets,', n, 'modification(s)')
+          PYEOF
+          cat > targets.txt <<'EOF'
+          # rva longueur nom
+          0x2E4EB0 0x180 Game.PickupJetpack_StartJetpack_etc
+          0x2E50B0 0x80 Game.Megaheadstart
+          0x2E4830 0x680 Game.Update
+          EOF
+          cat > patches.txt <<'EOF'
+          # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
+          # On refait ce calcul dans les memes emplacements puis on double le resultat (un seul point de sortie commun).
+          # 0x2E2FA4 : apres la montee en vitesse (max), on saute sur le doublement au lieu de sortir directement
+          0x2E2FA4 0F000014 0E000014
+          # 0x2E2FD4..0x2E2FDC : s0 = max - min ; s0 = t*s0 + min ; s0 = s0 + s0  (= 2 x vitesse d'origine)
+          0x2E2FD4 4039201E0009201E2029201E 4039291E0025001F0028201E
+          # Clavier : Update saute vers notre routine au lieu de HandleControls
+          0x2F0FFC EEFEFF17 06000014
+          # Clavier : ProcessKeyCode (code mort) remplacee par : fleches/WASD -> SwipeUp/Down/Left/Right puis HandleControls
+          0x2F1014 F657BDA9F44F01A9FD7B02A9FD830091F40301AAF30300AA955201B0A8226F39E8000037081501901F2003D500914EB988105B94E8030032A8222F39751E40F9750000B5000080D298ED5A94A81240B91F1D007100010054751E40F9750000B5000080D291ED5A94A81240B91F21007101040054751E40F9750000B5000080D28AED5A94A81A40B91F01146B21030054885801F01F2003D5008D40F9088844398800003608D440B948000035B3685B94E10314AA000080D2020080D22D33209480010034A85801F01F2003D5 F85FBBA9F65701A9F44F02A9FD7B03A9FDC30091F30300AA74030010950240B975020034960640B994220091000080D2E103152A020080D28033209400FFFF34A85801F000D947F9F1345B94F70300AAE103162AE203152ABFFDFF97E00313AAE10317AA58000094EDFFFF17E00313AAFD7B43A9F44F42A9F65741A9F85FC5A8C8FEFF1711010000010000007A000000010000001201000002000000730000000200000014010000030000007100000003000000130100000400000064000000040000000000000000000000
+          # Mot du jour : plus de telechargement quand il est expire (saut direct a la fin)
+          0x56736C E00313AA 06000014
+          # routine (ancienne ProcessKeyCode) : a chaque partie, mot AU HASARD parmi 12 (SABITO, MILEA, DAARKWOZ, LIYUEE, KSJS, ORWINTER, LOLO, RANDOM, ALEXX, TREZIXX, LIANO, HGZNX), appelle InitWordHunt(mot, ~8 ans), puis enchaine sur l'appel d'origine de StartNewGame
+          0x2F10E0 00D947F9CF345B94F50300AAE1031D32E20314AA9DFDFF97E00313AAE10315AA36000094965801F0D6620491C00240F9088844398800003608D440B9480000359B685B94E10314AA000080D2020080D24733209480010034A85801F01F2003D500D947F9B7345B94F50300AAE10B0032E20314AA85FDFF97E00313AAE10315AA1E000094C00240F9088844398800003608D440B94800003585685B94E10314AA000080D2020080D24A332094E0010034A85801F01F2003D500D947F9A1345B94F50300AA21018052E20314AA6FFDFF97E00313AAE10315AAFD7B42A9F44F41A9F657C3A805000014FD7B42A9F44F41A9F657C3A8 FD7BBDA9F35301A9F51300F9F30300AA40E03BD5810180D20208C19A4080019B000C008B340300109402008B000080D201018052020080D233782894F50300AA080080D2896A6838A9000034AA06088B4929007908050091FBFFFF17A81200B9E10315AA000080D20200A252030080D249D90994E00313AAF51340F9F35341A9FD7BC3A89ECDFF1753414249544F0000004D494C454100000000444141524B574F5A004C49595545450000004B534A5300000000004F5257494E544552004C4F4C4F000000000052414E444F4D000000414C455858000000005452455A49585800004C49414E4F0000000048475A4E5800000000
+          # InitWordHunt : plus de saut quand le mot est identique (tbnz -> nop) => remise a zero des lettres a chaque appel
+          0x567750 E0020037 1F2003D5
+          # StartNewGame : a chaque partie, appelle notre routine (qui reprend ensuite l'appel d'origine bl 0x2E47DC)
+          0x2E4734 2A000094 6B320094
+          # Temps du mot : InitWordHunt utilisait l'heure du serveur (jamais connue ici => temps restant = 0s). On utilise l'heure de l'appareil (CDateTime.UtcNow)
+          0x567858 5E450094 4BFD0294
+          # Bouton Debug : SettingsPopup.Init saute le bloc qui cache _debugButton (cbz w9 -> b 0x43D804)
+          0x43D7A8 49010034 17000014
+          # Debug : DebugSettings.get_IsAllowed renvoie toujours vrai (mov w0,#1 ; ret)
+          0x341068 F44FBEA9FD7B01A9 20008052C0035FD6
+          EOF
+      - name: Executer
+        run: |
+          python3 tool.py "${{ inputs.mode }}"
+      - uses: actions/upload-artifact@v5
+        if: ${{ inputs.mode == 'disasm' }}
+        with:
+          name: disasm
+          path: disasm.txt
 
-# (nom, RVA tire de dump.cs)  -> VA Ghidra = image base + RVA
-PATCHES = [
-    ("DebugSettings.get_IsAllowed", 0x341068),
-]
-
-# ARM64 : mov w0, #1 ; ret
-NEW = [0x20, 0x00, 0x80, 0x52, 0xC0, 0x03, 0x5F, 0xD6]
-
-def sb(v):
-    return v - 256 if v > 127 else v
-
-base = currentProgram.getImageBase()
-mem = currentProgram.getMemory()
-fm = currentProgram.getFunctionManager()
-rm = currentProgram.getReferenceManager()
-print("Image base : %s" % base)
-
-for name, rva in PATCHES:
-    addr = base.add(rva)
-    fn = fm.getFunctionAt(addr)
-    print("")
-    print("=== %s  RVA 0x%X  ->  %s" % (name, rva, addr))
-    if fn is None:
-        print("ATTENTION : aucune fonction a cette adresse.")
-        print("L'image base n'est peut-etre pas 0x100000000, ou ce n'est pas le bon binaire.")
-        if not askYesNo("Patch", "Pas de fonction a %s. Patcher quand meme ?" % addr):
-            continue
-    else:
-        print("fonction trouvee : %s" % fn.getName())
-    old = [mem.getByte(addr.add(i)) & 0xFF for i in range(len(NEW))]
-    print("octets d'origine : %s" % " ".join("%02X" % b for b in old))
-    if old == NEW:
-        print("deja patche, rien a faire")
-        continue
-    try:
-        info = mem.getAddressSourceInfo(addr)
-        print("offset dans le fichier : 0x%X" % info.getFileBytesOffset())
-    except Exception as e:
-        print("offset fichier indisponible (%s)" % e)
-    clearListing(addr, addr.add(len(NEW) - 1))
-    for i in range(len(NEW)):
-        setByte(addr.add(i), sb(NEW[i]))
-    disassemble(addr)
-    print("octets patches   : %s" % " ".join("%02X" % b for b in NEW))
-    refs = rm.getReferencesTo(addr)
-    n = 0
-    for r in refs:
-        n += 1
-        if n <= 15:
-            print("  appelee depuis : %s" % r.getFromAddress())
-    print("  (%d references)" % n)
-
-print("")
-print("FINI. Exporte avec : File > Export Program > Format 'Original File' > OK.")
+      - uses: actions/upload-artifact@v5
+        if: ${{ inputs.mode == 'patch' }}
+        with:
+          name: patched-ipa
+          path: patched.ipa
