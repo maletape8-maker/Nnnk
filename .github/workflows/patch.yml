@@ -1,4 +1,4 @@
-name: Patch IPA (blitz + clavier fleches/ZQSD + 12 mots + bouton Debug)
+name: Patch IPA (blitz bouton Debug + clavier fleches/ZQSD + 12 mots)
 on:
   workflow_dispatch:
     inputs:
@@ -8,7 +8,7 @@ on:
         options:
           - disasm
           - patch
-        default: disasm
+        default: patch
       ipa_url:
         description: "Lien direct de l'IPA (laisser vide si tu utilises release_tag)"
         required: false
@@ -139,6 +139,94 @@ jobs:
                   data[o:o + len(new)] = new
                   n += 1
                   print('patch OK', rva_s, old_s, '->', new_s)
+              # ---- patches calculees : interrupteur Blitz active par le bouton Debug ----
+              from array import array
+              FLAG = 0x30        # Globals.DEBUG_INTERSTITIAL_PROVIDER_SUPERAWESOME : octet statique inutilise, sert d'interrupteur
+              SLOT = 0x2E05618   # emplacement de la classe Globals (le meme que lit DebugSettings.get_IsAllowed)
+              CAVE = 0x3F0668    # DebugSettingsPopup.set_forceRefreshAdSystem : code mort (84 octets)
+              CAVE_LEN = 0x54
+              CTOR = 0x3F0610    # DebugSettingsPopup..ctor : appele quand le bouton Debug ouvre son menu
+              SPEED_END = 0x2E2FE0
+              def u32(o):
+                  return struct.unpack('<I', data[o:o + 4])[0]
+              def put(rva, words, expect):
+                  o = foff(rva)
+                  cur = [u32(o + 4 * i) for i in range(len(expect))]
+                  if cur != expect:
+                      sys.exit('ERREUR : octets differents a 0x%X (trouve %s). Mauvaise version du jeu : rien n\'est modifie.' % (rva, ' '.join('%08X' % c for c in cur)))
+                  for i, w in enumerate(words):
+                      data[o + 4 * i:o + 4 * i + 4] = struct.pack('<I', w)
+              def b_(src, dst, link=False):
+                  d = (dst - src) // 4
+                  if (dst - src) % 4 or not -(1 << 25) <= d < (1 << 25):
+                      sys.exit('ERREUR : saut impossible de 0x%X vers 0x%X' % (src, dst))
+                  return (0x94000000 if link else 0x14000000) | (d & 0x3FFFFFF)
+              def adrp(rd, src, tgt):
+                  d = ((tb + tgt) >> 12) - ((tb + src) >> 12)
+                  return 0x90000000 | ((d & 3) << 29) | (((d >> 2) & 0x7FFFF) << 5) | rd
+              # 1) la zone qui sert de cache doit etre du code mort : aucun saut/appel direct vers elle
+              ts = next(s for s in segs if s[0] == '__TEXT')
+              arr = array('I')
+              arr.frombytes(bytes(data[off0 + ts[3]:off0 + ts[3] + (ts[4] // 4) * 4]))
+              base_rva = ts[1] - tb
+              for i, w in enumerate(arr):
+                  if (w & 0x7C000000) == 0x14000000:
+                      imm = w & 0x3FFFFFF
+                      if imm >> 25:
+                          imm -= 1 << 26
+                      t = base_rva + i * 4 + imm * 4
+                      if CAVE <= t < CAVE + CAVE_LEN:
+                          sys.exit('ERREUR : la zone 0x%X est appelee depuis 0x%X (pas du code mort). Rien n\'est modifie.' % (CAVE, base_rva + i * 4))
+              del arr
+              C1 = CAVE
+              C2 = CAVE + 32
+              # 2) cache 1 : Game.Speed. Double la vitesse seulement si l'interrupteur est actif
+              cave1 = [
+                  adrp(16, C1, SLOT),
+                  0xF9400000 | ((0x618 // 8) << 10) | (16 << 5) | 16,   # ldr x16,[x16,#0x618]  (classe Globals)
+                  0xB4000000 | (5 << 5) | 16,                           # cbz x16 -> fin
+                  0xF9400000 | ((0xB8 // 8) << 10) | (16 << 5) | 16,    # ldr x16,[x16,#0xb8]   (champs statiques)
+                  0x39400000 | (FLAG << 10) | (16 << 5) | 16,           # ldrb w16,[x16,#FLAG]
+                  0x34000000 | (2 << 5) | 16,                           # cbz w16 -> fin
+                  0x1E202800,                                           # fadd s0,s0,s0  (x2)
+                  b_(C1 + 28, SPEED_END),
+              ]
+              put(0x2E2FD4,
+                  [0x1E293940, 0x1F002500, b_(0x2E2FDC, C1)],
+                  [0x1E203940, 0x1E200900, 0x1E202920])
+              # 3) cache 2 : constructeur du menu Debug. Inverse l'interrupteur a chaque ouverture
+              orig = u32(foff(CTOR))
+              if (orig & 0x7C000000) == 0x14000000:                     # b / bl : on le recalcule pour sa nouvelle place
+                  imm = orig & 0x3FFFFFF
+                  if imm >> 25:
+                      imm -= 1 << 26
+                  moved = b_(C2 + 28, CTOR + imm * 4, link=bool(orig >> 31))
+                  tail = not (orig >> 31 == 0)
+              elif orig == 0xD65F03C0:                                  # ret
+                  moved, tail = orig, False
+              elif (orig & 0x1F000000) in (0x10000000, 0x18000000, 0x14000000) or (orig & 0x7E000000) in (0x34000000, 0x36000000) or (orig & 0xFF000010) == 0x54000000 or (orig & 0x3B000000) == 0x18000000:
+                  sys.exit('ERREUR : la 1ere instruction du constructeur (%08X) depend de sa position, je ne sais pas la deplacer.' % orig)
+              else:
+                  moved, tail = orig, True
+              cave2 = [
+                  adrp(16, C2, SLOT),
+                  0xF9400000 | ((0x618 // 8) << 10) | (16 << 5) | 16,
+                  0xB4000000 | (5 << 5) | 16,                           # cbz x16 -> instruction d'origine
+                  0xF9400000 | ((0xB8 // 8) << 10) | (16 << 5) | 16,
+                  0x39400000 | (FLAG << 10) | (16 << 5) | 17,           # ldrb w17,[x16,#FLAG]
+                  0x52000231,                                           # eor w17,w17,#1
+                  0x39000000 | (FLAG << 10) | (16 << 5) | 17,           # strb w17,[x16,#FLAG]
+                  moved,
+              ]
+              if tail:
+                  cave2.append(b_(C2 + 32, CTOR + 4))
+              if 32 + 4 * len(cave2) > CAVE_LEN:
+                  sys.exit('ERREUR : cache trop petit')
+              put(C1, cave1 + [0] * 0, [u32(foff(C1) + 4 * i) for i in range(len(cave1))])
+              put(C2, cave2, [u32(foff(C2) + 4 * i) for i in range(len(cave2))])
+              put(CTOR, [b_(CTOR, C2)], [orig])
+              n += 3
+              print('interrupteur Blitz : OK (Speed 0x2E2FDC -> 0x%X, ctor Debug -> 0x%X)' % (C1, C2))
               if n == 0:
                   sys.exit('ERREUR : aucune modification dans patches.txt')
               with zipfile.ZipFile('patched.ipa', 'w') as zo:
@@ -152,16 +240,12 @@ jobs:
           0x2E4EB0 0x180 Game.PickupJetpack_StartJetpack_etc
           0x2E50B0 0x80 Game.Megaheadstart
           0x2E4830 0x680 Game.Update
-          0x43D934 0x23DC SettingsPopup.LoadAllButtons
-          0x440B94 0x1700 SettingsPopup.LoadAllButtons_lambdas
           EOF
           cat > patches.txt <<'EOF'
-          # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
+          # Blitz : vitesse de course x2, activee/desactivee par le bouton Debug (voir le bloc 'interrupteur Blitz' dans tool.py). Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
           # On refait ce calcul dans les memes emplacements puis on double le resultat (un seul point de sortie commun).
           # 0x2E2FA4 : apres la montee en vitesse (max), on saute sur le doublement au lieu de sortir directement
           0x2E2FA4 0F000014 0E000014
-          # 0x2E2FD4..0x2E2FDC : s0 = max - min ; s0 = t*s0 + min ; s0 = s0 + s0  (= 2 x vitesse d'origine)
-          0x2E2FD4 4039201E0009201E2029201E 4039291E0025001F0028201E
           # Clavier : Update saute vers notre routine au lieu de HandleControls
           0x2F0FFC EEFEFF17 06000014
           # Clavier : ProcessKeyCode (code mort) remplacee par : fleches/WASD -> SwipeUp/Down/Left/Right puis HandleControls
