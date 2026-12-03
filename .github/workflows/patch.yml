@@ -149,12 +149,11 @@ jobs:
           PYEOF
           cat > targets.txt <<'EOF'
           # rva longueur nom
-          0x441C10 0x74 SettingsPopup.m__17_topRun_onClick
-          0x441C84 0x88 SettingsPopup.m__18_topRun_indicator
-          0x441D0C 0x94 SettingsPopup.m__19_topRun_title
-          0x441DA0 0xD4 SettingsPopup.m__1A_topRun_desc
-          0x43F90C 0x100 SettingsButtonPayload.ctor_full
-          0x43FA40 0x80 SettingsButton.InitButton
+          0x2E4EB0 0x180 Game.PickupJetpack_StartJetpack_etc
+          0x2E50B0 0x80 Game.Megaheadstart
+          0x2E4830 0x680 Game.Update
+          0x43D934 0x23DC SettingsPopup.LoadAllButtons
+          0x440B94 0x1700 SettingsPopup.LoadAllButtons_lambdas
           EOF
           cat > patches.txt <<'EOF'
           # Blitz : vitesse de course x2. Game.Speed(time, speedInfo) renvoie min + t*(max-min), ou max une fois la montee finie.
@@ -162,8 +161,7 @@ jobs:
           # 0x2E2FA4 : apres la montee en vitesse (max), on saute sur le doublement au lieu de sortir directement
           0x2E2FA4 0F000014 0E000014
           # 0x2E2FD4..0x2E2FDC : s0 = max - min ; s0 = t*s0 + min ; s0 = s0 + s0  (= 2 x vitesse d'origine)
-          0x2E2FD4 4039201E0009201E2029201E 4039291E0025001F620AF517
-          0x25964 FF0302D1EB2B026DE923036DF85F04A9F65705A9F44F06A9FD7B07A9FDC30191F40301AAF30300AA FF8300D1FD7B01A9E00B00BD42671794E00B40BD400000370028201EFD7B41A9FF83009196F50A14
+          0x2E2FD4 4039201E0009201E2029201E 4039291E0025001F0028201E
           # Clavier : Update saute vers notre routine au lieu de HandleControls
           0x2F0FFC EEFEFF17 06000014
           # Clavier : ProcessKeyCode (code mort) remplacee par : fleches/WASD -> SwipeUp/Down/Left/Right puis HandleControls
@@ -182,13 +180,6 @@ jobs:
           0x43D7A8 49010034 17000014
           # Debug : DebugSettings.get_IsAllowed renvoie toujours vrai (mov w0,#1 ; ret)
           0x341068 F44FBEA9FD7B01A9 20008052C0035FD6
-          # Bouton Blitz : titre "Blitz" au lieu du texte d'origine (chaine creee par CreateString depuis le texte place a 0x25990)
-          0x441D60 A84F01F01F2003D5016146F9000080D2020080D29CD1F697 21DFFF9021402691000080D2020080D2145023941F2003D5
-          0x25990 A8CE4839E8000037 426C69747A000000
-          # Description On/Off : inversee, car Blitz est actif quand le reglage est desactive
-          0x441E14 0811899A 0801899A
-          # Indicateur : inverse pour la meme raison
-          0x441CF4 81020052 E103142A
           EOF
       - name: Executer
         run: |
